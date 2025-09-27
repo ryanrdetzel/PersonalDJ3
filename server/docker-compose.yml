@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  personaldj:
+    build: .
+    ports:
+      - "8000:8000"
+    networks:
+      - network1
+    env_file:
+      - .env
+    restart: unless-stopped
+
+networks:
+  network1:
+    external: true

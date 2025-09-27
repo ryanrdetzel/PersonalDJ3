@@ -1,0 +1,5 @@
+FastAPI
+uvicorn
+b2sdk
+requests
+python-dotenv
