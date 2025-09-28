@@ -1,66 +1,81 @@
-import uvicorn
-import requests
-import random
 import json
 import os
+import random
+import shutil
+from datetime import datetime
+from glob import glob
+
+import uvicorn
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import PlainTextResponse, RedirectResponse
-from dotenv import load_dotenv
 
 # Load environment variables
 load_dotenv()
 
 app = FastAPI()
 
-# Global variable to store music metadata
-music_metadata = []
-playlist_tracks = []
-
-DOMAIN = os.getenv('SERVER_DOMAIN', 'http://localhost:8000')
-METADATA_URL = os.getenv('METADATA_URL')
-
-if not METADATA_URL:
-    raise ValueError("METADATA_URL environment variable is required")
+DOMAIN = os.getenv("SERVER_DOMAIN", "http://localhost:8000")
 
 
-@app.on_event("startup")
-async def load_music_metadata():
-    global music_metadata, playlist_tracks
-    try:
-        response = requests.get(METADATA_URL)
-        response.raise_for_status()
-        data = response.json()
-        music_metadata = list(data.get('files', {}).values())
+def get_today_playlist_path():
+    today = datetime.now().strftime("%Y-%m-%d")
+    return f"playlists/{today}.json"
 
-        # Generate 250 random songs for the playlist
-        playlist_tracks = random.choices(music_metadata, k=250)
-        print(f"Loaded {len(music_metadata)} songs from metadata. Generated playlist with {len(playlist_tracks)} songs.")
-    except Exception as e:
-        print(f"Error loading music metadata: {e}")
-        # Fallback to empty list if loading fails
-        music_metadata = []
-        playlist_tracks = []
+
+def get_daily_playlist():
+    playlist_path = get_today_playlist_path()
+
+    # Check if today's playlist already exists
+    if os.path.exists(playlist_path):
+        with open(playlist_path, 'r') as f:
+            return json.load(f)
+
+    # Generate new playlist from random theme
+    theme_files = glob("themes/*.json")
+    if not theme_files:
+        raise ValueError("No theme files found in themes/ directory")
+
+    # Select random theme
+    selected_theme = random.choice(theme_files)
+
+    # Copy theme to today's playlist
+    shutil.copy2(selected_theme, playlist_path)
+
+    # Load and return the playlist
+    with open(playlist_path, 'r') as f:
+        return json.load(f)
 
 
 @app.get("/playlist.m3u")
 def get_playlist():
-    lines = ["#EXTM3U"]
-    for i in range(1, 251):  # song1.mp3 … song250.mp3
-        lines.append(f"{DOMAIN}/song{i}.mp3")
-    return PlainTextResponse("\n".join(lines), media_type="audio/x-mpegurl")
+    try:
+        daily_playlist = get_daily_playlist()
+        songs = daily_playlist.get("songs", [])
+
+        lines = ["#EXTM3U"]
+        for i in range(1, len(songs) + 1):
+            lines.append(f"{DOMAIN}/song{i}.mp3")
+        return PlainTextResponse("\n".join(lines), media_type="audio/x-mpegurl")
+    except Exception as e:
+        return PlainTextResponse(f"Error generating playlist: {e}", status_code=500)
 
 
 @app.get("/song{slot}.mp3")
 def get_song(slot: int):
-    if 1 <= slot <= len(playlist_tracks):
-        track = playlist_tracks[slot - 1]
-        # Get the B2 URL from the metadata
-        track_url = track.get('b2_url')
-        if track_url:
-            return RedirectResponse(track_url)
-    return PlainTextResponse("Not found", status_code=404)
+    try:
+        daily_playlist = get_daily_playlist()
+        songs = daily_playlist.get("songs", [])
+
+        if 1 <= slot <= len(songs):
+            track = songs[slot - 1]
+            track_url = track.get("url")
+            if track_url:
+                return RedirectResponse(track_url)
+        return PlainTextResponse("Not found", status_code=404)
+    except Exception as e:
+        return PlainTextResponse(f"Error: {e}", status_code=500)
 
 
 if __name__ == "__main__":
-    # Run the server on localhost:8000
     uvicorn.run("index:app", host="0.0.0.0", port=8000, reload=True)
