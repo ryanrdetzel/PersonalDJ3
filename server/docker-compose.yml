@@ -5,6 +5,9 @@ services:
     build: .
     ports:
       - "8000:8000"
+    volumes:
+      - ./themes:/app/themes
+      - ./playlists:/app/playlists
     networks:
       - network1
     env_file:
